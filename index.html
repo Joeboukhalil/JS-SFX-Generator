@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Web Audio SFX Creator</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #1a1a24;
+            color: #e0e0e0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+        }
+        .container {
+            background: #252538;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+            max-width: 500px;
+            width: 100%;
+        }
+        h1 { text-align: center; color: #00ffcc; margin-top: 0; }
+        .control-group { margin-bottom: 20px; }
+        label { display: block; margin-bottom: 8px; font-weight: bold; color: #a5a5c5; }
+        select, input[type="range"] {
+            width: 100%;
+            background: #1a1a24;
+            color: #fff;
+            border: 1px solid #444;
+            padding: 8px;
+            border-radius: 6px;
+            box-sizing: border-box;
+        }
+        .value-display { float: right; color: #00ffcc; }
+        .btn-container { display: flex; gap: 10px; margin-top: 25px; }
+        button {
+            flex: 1;
+            padding: 12px;
+            border: none;
+            border-radius: 6px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        #playBtn { background: #00ffcc; color: #1a1a24; }
+        #playBtn:hover { background: #00e6b8; }
+        #downloadBtn { background: #ff3366; color: #fff; }
+        #downloadBtn:hover { background: #e62e5c; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>SFX Generator</h1>
+
+    <div class="control-group">
+        <label for="waveform">Waveform</label>
+        <select id="waveform">
+            <option value="sine">Sine (Smooth/Laser)</option>
+            <option value="square">Square (8-bit/Retro)</option>
+            <option value="sawtooth">Sawtooth (Harsh/Biting)</option>
+            <option value="triangle">Triangle (Soft Retro)</option>
+        </select>
+    </div>
+
+    <div class="control-group">
+        <label for="startFreq">Start Frequency (Hz) <span class="value-display" id="startFreqVal">440</span></label>
+        <input type="range" id="startFreq" min="20" max="2000" value="440">
+    </div>
+
+    <div class="control-group">
+        <label for="endFreq">End Frequency (Hz) <span class="value-display" id="endFreqVal">110</span></label>
+        <input type="range" id="endFreq" min="20" max="2000" value="110">
+    </div>
+
+    <div class="control-group">
+        <label for="duration">Duration (Seconds) <span class="value-display" id="durationVal">0.5</span></label>
+        <input type="range" id="duration" min="0.1" max="2.0" step="0.1" value="0.5">
+    </div>
+
+    <div class="control-group">
+        <label for="distortion">Distortion (Crunch) <span class="value-display" id="distortionVal">0</span></label>
+        <input type="range" id="distortion" min="0" max="50" value="0">
+    </div>
+
+    <div class="btn-container">
+        <button id="playBtn">Play Sound</button>
+        <button id="downloadBtn">Download .WAV</button>
+    </div>
+    
+         <h3>Convert your WebM recording to MP3 (Free & Browser-based)</h3>
+        <ul>
+  <li><a href="https://online-audio-converter.com/" target="_blank">Online Audio Converter</a></li>
+  <li><a href="https://cloudconvert.com/webm-to-mp3" target="_blank">CloudConvert WebM to MP3</a></li>
+  <li><a href="https://convertio.co/webm-mp3/" target="_blank">Convertio WebM to MP3</a></li>
+  <li><a href="https://audio.online-convert.com/convert-to-mp3" target="_blank">Audio Converter Online</a></li>
+</ul>
+
+    
+</div>
+
+<script>
+    // Link UI sliders to display values
+    const setupSlider = (id) => {
+        const slider = document.getElementById(id);
+        const display = document.getElementById(id + 'Val');
+        slider.oninput = () => display.textContent = slider.value;
+    };
+    ['startFreq', 'endFreq', 'duration', 'distortion'].forEach(setupSlider);
+
+    // Grab configuration values from UI
+    function getSettings() {
+        return {
+            type: document.getElementById('waveform').value,
+            startFreq: parseFloat(document.getElementById('startFreq').value),
+            endFreq: parseFloat(document.getElementById('endFreq').value),
+            duration: parseFloat(document.getElementById('duration').value),
+            distortion: parseFloat(document.getElementById('distortion').value)
+        };
+    }
+
+    // --- SOUND GENERATION LOGIC ---
+    // This creates the actual nodes in an audio graph
+    function buildAudioGraph(audioCtx, settings, destination) {
+        const osc = audioCtx.createOscillator();
+        const gainNode = audioCtx.createGain();
+        let lastNode = osc;
+
+        osc.type = settings.type;
+        
+        // Frequency Sweep (Pitch change over time)
+        osc.frequency.setValueAtTime(settings.startFreq, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(settings.endFreq, audioCtx.currentTime + settings.duration);
+
+        // Volume Envelope (Prevent clicking, smooth fade out)
+        gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime); 
+        gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + settings.duration);
+
+        // Optional Distortion
+        if (settings.distortion > 0) {
+            const dist = audioCtx.createWaveShaper();
+            dist.curve = makeDistortionCurve(settings.distortion);
+            dist.oversample = '4x';
+            lastNode.connect(dist);
+            lastNode = dist;
+        }
+
+        // Connect the chain to the output destination
+        lastNode.connect(gainNode);
+        gainNode.connect(destination);
+
+        return osc;
+    }
+
+    // Simple distortion curve generator
+    function makeDistortionCurve(amount) {
+        const k = typeof amount === 'number' ? amount : 50;
+        const n_samples = 44100;
+        const curve = new Float32Array(n_samples);
+        const deg = Math.PI / 180;
+        for (let i = 0 ; i < n_samples; ++i ) {
+            const x = (i * 2) / n_samples - 1;
+            curve[i] = (3 + k) * x * 20 * deg / (Math.PI + k * Math.abs(x));
+        }
+        return curve;
+    }
+
+    // --- PLAYBACK ---
+    document.getElementById('playBtn').onclick = () => {
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const settings = getSettings();
+        
+        const osc = buildAudioGraph(audioCtx, settings, audioCtx.destination);
+        
+        osc.start();
+        osc.stop(audioCtx.currentTime + settings.duration);
+    };
+
+    // --- OFFLINE RENDERING & DOWNLOAD (.WAV) ---
+    document.getElementById('downloadBtn').onclick = () => {
+        const settings = getSettings();
+        const sampleRate = 44100;
+        
+        // Create an Offline context to render the audio silently in the background
+        const offlineCtx = new OfflineAudioContext(1, sampleRate * settings.duration, sampleRate);
+        
+        const osc = buildAudioGraph(offlineCtx, settings, offlineCtx.destination);
+        
+        osc.start();
+        osc.stop(offlineCtx.currentTime + settings.duration);
+
+        offlineCtx.startRendering().then((renderedBuffer) => {
+            // Convert the rendered AudioBuffer into a download-ready Blob
+            const wavBlob = bufferToWav(renderedBuffer);
+            const url = URL.createObjectURL(wavBlob);
+            
+            const anchor = document.createElement('a');
+            anchor.href = url;
+            anchor.download = `sfx-${Date.now()}.wav`;
+            anchor.click();
+            
+            URL.revokeObjectURL(url);
+        });
+    };
+
+    // --- RIFF WAV ENCODER HELPER ---
+    // Translates the raw float data from Web Audio into a formal 16-bit PCM WAV file layout
+    function bufferToWav(buffer) {
+        const numOfChan = buffer.numberOfChannels;
+        const length = buffer.length * numOfChan * 2 + 44;
+        const bufferArr = new ArrayBuffer(length);
+        const view = new DataView(bufferArr);
+        const channels = [];
+        let offset = 0;
+        let pos = 0;
+
+        // Write WAV header structure
+        setUint32(0x46464952);                         // "RIFF"
+        setUint32(length - 8);                         // file length - 8
+        setUint32(0x45564157);                         // "WAVE"
+        setUint32(0x20746d66);                         // "fmt " chunk
+        setUint32(16);                                 // chunk length
+        setUint16(1);                                  // sample format (raw PCM)
+        setUint16(numOfChan);                          // channel count
+        setUint32(buffer.sampleRate);                  // sample rate
+        setUint32(buffer.sampleRate * 2 * numOfChan);  // byte rate
+        setUint16(numOfChan * 2);                      // block align
+        setUint16(16);                                 // bits per sample
+        setUint32(0x61746164);                         // "data" chunk
+        setUint32(length - pos - 4);                   // chunk length
+
+        // Flatten channels and write audio data
+        for(let i = 0; i < buffer.numberOfChannels; i++) {
+            channels.push(buffer.getChannelData(i));
+        }
+
+        while(pos < length) {
+            for(let i = 0; i < numOfChan; i++) {
+                let sample = Math.max(-1, Math.min(1, channels[i][offset])); // clamp
+                sample = sample < 0 ? sample * 0x8000 : sample * 0x7FFF;     // scale to 16-bit PCM
+                view.setInt16(pos, sample, true);                            // write 16-bit sample
+                pos += 2;
+            }
+            offset++;
+        }
+
+        return new Blob([bufferArr], {type: "audio/wav"});
+
+        function setUint16(data) { view.setUint16(pos, data, true); pos += 2; }
+        function setUint32(data) { view.setUint32(pos, data, true); pos += 4; }
+    }
+</script>
+
+</body>
+</html>
